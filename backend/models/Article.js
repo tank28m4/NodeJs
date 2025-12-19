@@ -7,17 +7,10 @@ const Article = sequelize.define('Article', {
     primaryKey: true,
     autoIncrement: true
   },
-  title: {
-    type: DataTypes.STRING,
-    allowNull: false
-  },
-  content: {
-    type: DataTypes.TEXT,
-    allowNull: false
-  },
-  attachments: {
-    type: DataTypes.JSON,
-    defaultValue: []
+  workspaceId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 1
   }
 }, {
   tableName: 'articles',

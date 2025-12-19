@@ -25,6 +25,34 @@ header {
   border: 1px solid #333;
 }
 
+.workspace-selector {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid #333;
+}
+
+.workspace-selector button {
+  padding: 8px 16px;
+  background: #2a2a2a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.workspace-selector button:hover {
+  background: #333;
+}
+
+.workspace-selector button.active {
+  background: #fff;
+  color: #000;
+  border-color: #fff;
+}
+
 nav button {
   margin-right: 10px;
   padding: 10px 20px;
@@ -84,7 +112,39 @@ main {
   color: #fff;
 }
 
-.article-view>div:not(.article-actions) {
+.version-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: #111;
+  border: 1px solid #333;
+}
+
+.version-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  font-size: 14px;
+}
+
+.version-select select {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid #444;
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.version-indicator {
+  color: #ffcc00;
+  font-size: 13px;
+}
+
+.article-view>div:not(.article-actions):not(.comments-section):not(.attachments) {
   color: #fff;
 }
 
@@ -245,5 +305,116 @@ main {
 }
 
 .upload-btn:hover {
+  background: #ccc;
+}
+
+.comments-section {
+  margin-top: 30px;
+  padding-top: 20px;
+  border-top: 1px solid #333;
+}
+
+.comments-section h3 {
+  color: #fff;
+  margin-bottom: 15px;
+}
+
+.add-comment {
+  margin-bottom: 20px;
+}
+
+.add-comment textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #2a2a2a;
+  color: #fff;
+  font-size: 14px;
+  resize: vertical;
+  min-height: 80px;
+  margin-bottom: 10px;
+}
+
+.add-comment button {
+  padding: 10px 20px;
+  background: #fff;
+  color: #000;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.add-comment button:hover {
+  background: #ccc;
+}
+
+.comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.comment-item {
+  padding: 15px;
+  background: #2a2a2a;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+
+.comment-item p {
+  color: #fff;
+  margin-bottom: 10px;
+  white-space: pre-wrap;
+}
+
+.comment-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.comment-actions button {
+  padding: 6px 12px;
+  background: #444;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.comment-actions button:hover {
+  background: #555;
+}
+
+.comment-edit textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #1a1a1a;
+  color: #fff;
+  font-size: 14px;
+  resize: vertical;
+  min-height: 60px;
+  margin-bottom: 10px;
+}
+
+.comment-edit-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.comment-edit-actions button {
+  padding: 6px 12px;
+  background: #fff;
+  color: #000;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.comment-edit-actions button:hover {
   background: #ccc;
 }

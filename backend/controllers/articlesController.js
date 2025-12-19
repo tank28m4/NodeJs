@@ -1,12 +1,34 @@
 import fs from 'fs/promises';
 import path from 'path';
-import Article from '../models/Article.js';
+import { Article, Comment, ArticleVersion } from '../models/index.js';
 import { UPLOADS_DIR } from '../middleware/upload.js';
 
 export const getAllArticles = async (req, res) => {
     try {
-        const articles = await Article.findAll();
-        res.json(articles);
+        const { workspaceId } = req.query;
+        const where = workspaceId ? { workspaceId: parseInt(workspaceId, 10) } : {};
+        const articles = await Article.findAll({ where });
+        const result = [];
+
+        for (const article of articles) {
+            const latestVersion = await ArticleVersion.findOne({
+                where: { articleId: article.id },
+                order: [['version', 'DESC']]
+            });
+
+            if (latestVersion) {
+                result.push({
+                    id: article.id,
+                    workspaceId: article.workspaceId,
+                    title: latestVersion.title,
+                    content: latestVersion.content,
+                    attachments: latestVersion.attachments,
+                    version: latestVersion.version
+                });
+            }
+        }
+
+        res.json(result);
     } catch (error) {
         res.status(500).json({ error: 'Failed to fetch articles' });
     }
@@ -14,22 +36,75 @@ export const getAllArticles = async (req, res) => {
 
 export const getArticleById = async (req, res) => {
     try {
-        const article = await Article.findByPk(req.params.id);
+        const { version } = req.query;
+        const article = await Article.findByPk(req.params.id, {
+            include: [{ model: Comment, as: 'comments', order: [['createdAt', 'DESC']] }]
+        });
+
         if (!article) {
             return res.status(404).json({ error: 'Article not found' });
         }
-        res.json(article);
+
+        const versionWhere = { articleId: article.id };
+
+        if (version) {
+            versionWhere.version = parseInt(version, 10);
+        }
+
+        const articleVersion = await ArticleVersion.findOne({
+            where: versionWhere,
+            order: [['version', 'DESC']]
+        });
+
+        if (!articleVersion) {
+            return res.status(404).json({ error: 'Article version not found' });
+        }
+
+        const versions = await ArticleVersion.findAll({
+            where: { articleId: article.id },
+            order: [['version', 'DESC']],
+            attributes: ['id', 'version', 'createdAt']
+        });
+
+        res.json({
+            id: article.id,
+            workspaceId: article.workspaceId,
+            title: articleVersion.title,
+            content: articleVersion.content,
+            attachments: articleVersion.attachments,
+            version: articleVersion.version,
+            versions,
+            comments: article.comments || []
+        });
     } catch (error) {
-        res.status(404).json({ error: 'Article not found' });
+        res.status(500).json({ error: 'Failed to fetch article' });
     }
 };
 
 export const createArticle = async (req, res) => {
-    const { title, content } = req.body;
+    const { title, content, workspaceId } = req.body;
 
     try {
-        const article = await Article.create({ title, content, attachments: [] });
-        res.status(201).json(article);
+        const article = await Article.create({
+            workspaceId: workspaceId || 1
+        });
+
+        const articleVersion = await ArticleVersion.create({
+            articleId: article.id,
+            version: 1,
+            title,
+            content,
+            attachments: []
+        });
+
+        res.status(201).json({
+            id: article.id,
+            workspaceId: article.workspaceId,
+            title: articleVersion.title,
+            content: articleVersion.content,
+            attachments: articleVersion.attachments,
+            version: articleVersion.version
+        });
     } catch (error) {
         res.status(500).json({ error: 'Failed to create article' });
     }
@@ -41,15 +116,39 @@ export const updateArticle = async (req, res, broadcast) => {
 
     try {
         const article = await Article.findByPk(id);
+
         if (!article) {
             return res.status(404).json({ error: 'Article not found' });
         }
 
-        await article.update({ title, content });
+        const latestVersion = await ArticleVersion.findOne({
+            where: { articleId: article.id },
+            order: [['version', 'DESC']]
+        });
 
-        broadcast({ type: 'update', message: `Article "${title}" has been updated` });
+        const nextVersionNumber = latestVersion ? latestVersion.version + 1 : 1;
+        const attachments = latestVersion ? latestVersion.attachments : [];
 
-        res.json(article);
+        const articleVersion = await ArticleVersion.create({
+            articleId: article.id,
+            version: nextVersionNumber,
+            title,
+            content,
+            attachments
+        });
+
+        if (broadcast) {
+            broadcast({ type: 'update', message: `Article "${title}" has been updated` });
+        }
+
+        res.json({
+            id: article.id,
+            workspaceId: article.workspaceId,
+            title: articleVersion.title,
+            content: articleVersion.content,
+            attachments: articleVersion.attachments,
+            version: articleVersion.version
+        });
     } catch (error) {
         res.status(500).json({ error: 'Failed to update article' });
     }
@@ -64,12 +163,17 @@ export const deleteArticle = async (req, res) => {
             return res.status(404).json({ error: 'Article not found' });
         }
 
-        if (article.attachments && article.attachments.length > 0) {
-            for (const attachment of article.attachments) {
-                try {
-                    await fs.unlink(path.join(UPLOADS_DIR, attachment.filename));
-                } catch (err) {
-                    console.error(`Failed to delete file: ${attachment.filename}`);
+        const versions = await ArticleVersion.findAll({
+            where: { articleId: article.id }
+        });
+
+        for (const version of versions) {
+            if (version.attachments && version.attachments.length > 0) {
+                for (const attachment of version.attachments) {
+                    try {
+                        await fs.unlink(path.join(UPLOADS_DIR, attachment.filename));
+                    } catch (err) {
+                    }
                 }
             }
         }
@@ -90,8 +194,18 @@ export const addAttachment = async (req, res, broadcast) => {
 
     try {
         const article = await Article.findByPk(id);
+
         if (!article) {
             return res.status(404).json({ error: 'Article not found' });
+        }
+
+        const latestVersion = await ArticleVersion.findOne({
+            where: { articleId: article.id },
+            order: [['version', 'DESC']]
+        });
+
+        if (!latestVersion) {
+            return res.status(404).json({ error: 'Article version not found' });
         }
 
         const attachment = {
@@ -101,10 +215,12 @@ export const addAttachment = async (req, res, broadcast) => {
             type: req.file.mimetype
         };
 
-        const attachments = [...(article.attachments || []), attachment];
-        await article.update({ attachments });
+        const attachments = [...(latestVersion.attachments || []), attachment];
+        await latestVersion.update({ attachments });
 
-        broadcast({ type: 'update', message: `New file attached to "${article.title}"` });
+        if (broadcast) {
+            broadcast({ type: 'update', message: `New file attached to "${latestVersion.title}"` });
+        }
 
         res.json(attachment);
     } catch (error) {
