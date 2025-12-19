@@ -6,6 +6,8 @@ import './App.css';
 const API_URL = 'http://localhost:3000';
 
 function App() {
+  const [workspaces, setWorkspaces] = useState([]);
+  const [currentWorkspace, setCurrentWorkspace] = useState(1);
   const [articles, setArticles] = useState([]);
   const [currentView, setCurrentView] = useState('list');
   const [selectedArticle, setSelectedArticle] = useState(null);
@@ -14,6 +16,9 @@ function App() {
   const [error, setError] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [notifications, setNotifications] = useState([]);
+  const [newComment, setNewComment] = useState('');
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editingCommentContent, setEditingCommentContent] = useState('');
 
   useEffect(() => {
     const ws = new WebSocket('ws://localhost:3000');
@@ -33,12 +38,27 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetchArticles();
+    fetchWorkspaces();
   }, []);
+
+  useEffect(() => {
+    fetchArticles();
+  }, [currentWorkspace]);
+
+  const fetchWorkspaces = async () => {
+    try {
+      const response = await fetch(`${API_URL}/workspaces`);
+      if (!response.ok) throw new Error('Failed to fetch workspaces');
+      const data = await response.json();
+      setWorkspaces(data);
+    } catch (err) {
+      setError('Failed to load workspaces');
+    }
+  };
 
   const fetchArticles = async () => {
     try {
-      const response = await fetch(`${API_URL}/articles`);
+      const response = await fetch(`${API_URL}/articles?workspaceId=${currentWorkspace}`);
       if (!response.ok) throw new Error('Failed to fetch articles');
       const data = await response.json();
       setArticles(data);
@@ -92,9 +112,10 @@ function App() {
     }
   };
 
-  const viewArticle = async (id) => {
+  const viewArticle = async (id, version) => {
     try {
-      const response = await fetch(`${API_URL}/articles/${id}`);
+      const url = version ? `${API_URL}/articles/${id}?version=${version}` : `${API_URL}/articles/${id}`;
+      const response = await fetch(url);
       if (!response.ok) throw new Error('Article not found');
       const data = await response.json();
       data.content = fixLinks(data.content);
@@ -129,7 +150,7 @@ function App() {
       const response = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, content }),
+        body: JSON.stringify({ title, content, workspaceId: currentWorkspace }),
       });
 
       if (!response.ok) {
@@ -174,9 +195,105 @@ function App() {
     }
   };
 
+  const addComment = async () => {
+    if (!newComment.trim()) return;
+
+    try {
+      const response = await fetch(`${API_URL}/articles/${selectedArticle.id}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: newComment }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'Failed to add comment');
+      }
+
+      const comment = await response.json();
+      setSelectedArticle(prev => ({
+        ...prev,
+        comments: [comment, ...(prev.comments || [])]
+      }));
+      setNewComment('');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const updateComment = async (commentId) => {
+    if (!editingCommentContent.trim()) return;
+
+    try {
+      const response = await fetch(`${API_URL}/comments/${commentId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: editingCommentContent }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'Failed to update comment');
+      }
+
+      const updated = await response.json();
+      setSelectedArticle(prev => ({
+        ...prev,
+        comments: prev.comments.map(c => c.id === commentId ? updated : c)
+      }));
+      setEditingCommentId(null);
+      setEditingCommentContent('');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const deleteComment = async (commentId) => {
+    if (!confirm('Delete this comment?')) return;
+
+    try {
+      const response = await fetch(`${API_URL}/comments/${commentId}`, {
+        method: 'DELETE',
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'Failed to delete comment');
+      }
+
+      setSelectedArticle(prev => ({
+        ...prev,
+        comments: prev.comments.filter(c => c.id !== commentId)
+      }));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const startEditComment = (comment) => {
+    setEditingCommentId(comment.id);
+    setEditingCommentContent(comment.content);
+  };
+
+  const cancelEditComment = () => {
+    setEditingCommentId(null);
+    setEditingCommentContent('');
+  };
+
   return (
     <div className="app">
       <header>
+        <div className="workspace-selector">
+          {workspaces.map(ws => (
+            <button
+              key={ws.id}
+              className={currentWorkspace === ws.id ? 'active' : ''}
+              onClick={() => { setCurrentWorkspace(ws.id); setCurrentView('list'); }}
+            >
+              {ws.name}
+            </button>
+          ))}
+        </div>
         <nav>
           <button onClick={() => setCurrentView('list')}>List</button>
           <button onClick={() => { setEditingId(null); setTitle(''); setContent(''); setCurrentView('create'); }}>Create New</button>
@@ -210,19 +327,45 @@ function App() {
 
         {currentView === 'view' && selectedArticle && (
           <div className="article-view">
+            {selectedArticle.versions && selectedArticle.versions.length > 0 && (
+              <div className="version-bar">
+                <div className="version-select">
+                  <span>Version</span>
+                  <select
+                    value={selectedArticle.version}
+                    onChange={(e) => viewArticle(selectedArticle.id, parseInt(e.target.value, 10))}
+                  >
+                    {selectedArticle.versions.map(v => (
+                      <option key={v.id} value={v.version}>
+                        {v.version}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {selectedArticle.versions[0] && selectedArticle.version !== selectedArticle.versions[0].version && (
+                  <div className="version-indicator">
+                    Viewing old version (read-only)
+                  </div>
+                )}
+              </div>
+            )}
             <div className="article-actions">
               <button onClick={() => setCurrentView('list')}>Back to List</button>
-              <button onClick={() => editArticle(selectedArticle)}>Edit</button>
+              {(!selectedArticle.versions || !selectedArticle.versions[0] || selectedArticle.version === selectedArticle.versions[0].version) && (
+                <button onClick={() => editArticle(selectedArticle)}>Edit</button>
+              )}
               <button onClick={() => deleteArticle(selectedArticle.id)}>Delete</button>
-              <label className="upload-btn">
-                Attach File
-                <input
-                  type="file"
-                  hidden
-                  onChange={(e) => handleFileUpload(e, selectedArticle.id)}
-                  accept="image/*,application/pdf"
-                />
-              </label>
+              {(!selectedArticle.versions || !selectedArticle.versions[0] || selectedArticle.version === selectedArticle.versions[0].version) && (
+                <label className="upload-btn">
+                  Attach File
+                  <input
+                    type="file"
+                    hidden
+                    onChange={(e) => handleFileUpload(e, selectedArticle.id)}
+                    accept="image/*,application/pdf"
+                  />
+                </label>
+              )}
             </div>
 
             {selectedArticle.attachments && selectedArticle.attachments.length > 0 && (
@@ -246,6 +389,44 @@ function App() {
 
             <h2>{selectedArticle.title}</h2>
             <div dangerouslySetInnerHTML={{ __html: selectedArticle.content }} />
+
+            <div className="comments-section">
+              <h3>Comments</h3>
+              <div className="add-comment">
+                <textarea
+                  value={newComment}
+                  onChange={(e) => setNewComment(e.target.value)}
+                  placeholder="Write a comment..."
+                />
+                <button onClick={addComment}>Add Comment</button>
+              </div>
+              <div className="comments-list">
+                {selectedArticle.comments && selectedArticle.comments.map(comment => (
+                  <div key={comment.id} className="comment-item">
+                    {editingCommentId === comment.id ? (
+                      <div className="comment-edit">
+                        <textarea
+                          value={editingCommentContent}
+                          onChange={(e) => setEditingCommentContent(e.target.value)}
+                        />
+                        <div className="comment-edit-actions">
+                          <button onClick={() => updateComment(comment.id)}>Save</button>
+                          <button onClick={cancelEditComment}>Cancel</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p>{comment.content}</p>
+                        <div className="comment-actions">
+                          <button onClick={() => startEditComment(comment)}>Edit</button>
+                          <button onClick={() => deleteComment(comment.id)}>Delete</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -275,4 +456,3 @@ function App() {
 }
 
 export default App;
-
